@@ -1,4 +1,3 @@
-import base from './fleet-diagnostics.js';
 const KEY='research-agent:latest';
 const ROOT='https://api.github.com/repos/jaredmberger/Ocean-Liner-Curator';
 const ACTIONS='https://github.com/jaredmberger/Ocean-Liner-Curator/actions/workflows/historical-research-agent.yml';
@@ -12,7 +11,7 @@ export function summarize(runs,ledger,now=Date.now()){
     const candidates=runs.filter(r=>r.event==='schedule'&&date(Date.parse(r.created_at))===day);
     const run=candidates[0];
     const entries=ledger.filter(e=>e.investigated_at===day);
-    const recorded=entries.filter(e=>run&&e.dossier?.endsWith('/'+run.id)).length;
+    const recorded=entries.filter(e=>run&&typeof e.dossier==='string'&&e.dossier.includes('/actions/runs/'+run.id+'/')).length;
     const job=run?.jobs?.find(j=>j.name==='research');
     const guard=run?.jobs?.find(j=>j.name==='guard');
     let status;
@@ -63,7 +62,7 @@ function card(s){
   const local=v=>v?new Date(v).toLocaleString('en-US',{timeZone:'America/Chicago',dateStyle:'medium',timeStyle:'short'}):'—';
   return '<section style="border:1px solid var(--line,#555);border-radius:12px;padding:16px;margin:16px 0"><h2>Historical Research Agent</h2><p><strong>'+esc(s.status.toUpperCase())+'</strong> · Last recorded research: '+esc(s.lastRecordedResearchDate)+'</p><p>Next scheduled: '+esc(local(s.nextScheduledAt))+' · Checked: '+esc(local(s.checkedAt))+'</p><div style="display:flex;flex-wrap:wrap;gap:12px">'+(s.history||[]).map(d=>'<div><strong>'+esc(d.date.slice(5))+'</strong><br>'+esc(d.status)+' · '+esc(d.recorded)+'/5</div>').join('')+'</div><p>'+esc(s.error||'Scheduled runs only; ledger records are not editorial approvals.')+'</p><a href="'+ACTIONS+'">GitHub Actions →</a> · <a href="/api/research-agent">Status JSON →</a></section>';
 }
-export default {
+export function withResearchMonitor(base){return {
  async scheduled(controller,env,ctx){ctx.waitUntil(refresh(env));return base.scheduled(controller,env,ctx);},
  async fetch(request,env,ctx){
   const path=new URL(request.url).pathname;
@@ -75,4 +74,4 @@ export default {
   if(path==='/'&&headers.get('content-type')?.includes('text/html')){const body=await response.text();return new Response(body.replace('</main>',card(s)+'</main>').replace(/(<\/body>)(?![\s\S]*<\/body>)/, (m)=>body.includes('</main>')?m:card(s)+m),{status:response.status,headers});}
   return response;
  }
-};
+};}
