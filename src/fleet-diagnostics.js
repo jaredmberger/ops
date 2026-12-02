@@ -1,4 +1,5 @@
 import base from './recovery-home.js';
+import { withResearchMonitor } from './research-agent-monitor.js';
 
 const KV='CURATOR_OPS_RECORDS';
 const DIAGNOSTICS_KEY='diagnostics:latest';
@@ -21,7 +22,7 @@ const SERVICE_IDS_BY_NAME=new Map([
   ['Content Opportunity','content-opportunity']
 ]);
 
-export default{
+const fleet={
   async fetch(request,env,ctx){
     const response=await base.fetch(request,env,ctx);
     const url=new URL(request.url);
@@ -146,3 +147,5 @@ function escapeHtml(value){
     '"':'&quot;'
   }[c]));
 }
+
+export default withResearchMonitor(fleet);
