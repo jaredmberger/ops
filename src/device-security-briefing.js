@@ -1,3 +1,4 @@
+import { assessFleet } from './fleet-assessment.js';
 import base from './operational-history.js';
 
 const OPS_KV='CURATOR_OPS_RECORDS';
@@ -311,18 +312,21 @@ async function buildBriefing(env,source){
   const dev=devices?.summary||{};
   const sec=security?.summary||{};
 
+  const fleet=assessFleet({reachability,drift,scheduled});
   const status=
-    incidents?.status==='attention'||operational?.status==='attention'?'attention':
-    incidents?.status==='observing'||operational?.status==='degraded'?'observing':'healthy';
+    incidents?.status==='attention'||operational?.status==='attention'||fleet.state==='attention'?'attention':
+    fleet.state==='degraded'?'degraded':
+    fleet.state==='advisory'?'advisory':
+    incidents?.status==='observing'||operational?.status==='degraded'||fleet.state==='observing'?'observing':'healthy';
 
-  const highlights=[];
+  const highlights=[fleet.detail];
   if(Number(is.activeGroups||0)>0){
     highlights.push(`${is.activeGroups} active operational incident group${Number(is.activeGroups)===1?'':'s'} across ${is.underlyingActiveIncidents||0} underlying Error Bus record${Number(is.underlyingActiveIncidents)===1?'':'s'}.`);
   }else{
     highlights.push('No active correlated operational incidents.');
   }
   highlights.push(`Reachability: ${rs.healthy??0}/${rs.total??0} services healthy.`);
-  highlights.push(`Deployment truth: ${ds.inSync??0}/${ds.total??0} in sync; ${ds.drift??0} drift.`);
+  highlights.push(`Deployment truth: ${ds.inSync??0}/${ds.total??0} in sync; ${ds.drift??0} drift; ${ds.unknown??0} unverified.`);
   highlights.push(`Scheduled work: ${ss.healthy??0}/${ss.total??0} healthy; ${ss.stale??0} stale.`);
   if(hs.healthyPercent!=null)highlights.push(`24-hour observed health: ${hs.healthyPercent}% across ${hs.coverageSamples||0} samples.`);
   if(dev.total!=null)highlights.push(`Devices: ${dev.online??0}/${dev.total??0} online; ${dev.quiet??0} quiet; ${dev.stale??0} stale.`);
@@ -362,7 +366,7 @@ async function buildBriefing(env,source){
     source,
     displayTimeZone:DISPLAY_TIME_ZONE,
     status,
-    headline:status==='healthy'?'CuratorOS is operationally quiet.':status==='attention'?'CuratorOS has active operational attention items.':'CuratorOS is observing conditions that have not reached incident severity.',
+    headline:status==='healthy'?'CuratorOS is operationally quiet.':status==='attention'?'CuratorOS has active operational attention items.':status==='advisory'?'CuratorOS has verification advisories.':status==='degraded'?'CuratorOS has confirmed degraded reachability.':'CuratorOS is observing conditions that have not reached incident severity.',
     highlights,
     priorities:priorities.slice(0,12),
     counts:{
@@ -492,7 +496,7 @@ function authorizeWrite(request,env){if(!env.OPS_WRITE_KEY)return{ok:false,statu
 async function readJson(request){try{return await request.json()}catch{throw new Error('Expected a JSON request body.')}}
 function clean(value,max=500){return String(value??'').trim().slice(0,max)}
 function slug(value){return clean(value,120).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'unknown'}
-function escClass(v){return ['healthy','warming','observing','degraded','persistent','attention','unknown'].includes(String(v))?String(v):'unknown'}
+function escClass(v){return ['healthy','warming','observing','degraded','persistent','attention','advisory','unknown'].includes(String(v))?String(v):'unknown'}
 function formatCentral(value){if(!value)return'—';const d=new Date(value);if(Number.isNaN(d.getTime()))return'—';return new Intl.DateTimeFormat('en-US',{timeZone:DISPLAY_TIME_ZONE,month:'numeric',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit',timeZoneName:'short'}).format(d)}
 function esc(v){return String(v??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]))}
 function requireOpsKv(env){if(!env?.[OPS_KV])throw new Error(`${OPS_KV} binding is required`)}
