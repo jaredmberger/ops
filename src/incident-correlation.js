@@ -1,4 +1,5 @@
 import base from './operational-state.js';
+import { correlationHistoryMetadata } from './history-kv.js';
 
 const OPS_KV='CURATOR_OPS_RECORDS';
 const ERROR_KV='CURATOR_ERROR_RECORDS';
@@ -110,7 +111,7 @@ async function collect(env,source){
   await env[OPS_KV].put(
     `${HISTORY_PREFIX}${String(9999999999999-ts).padStart(13,'0')}:${crypto.randomUUID()}`,
     JSON.stringify(snapshot),
-    {expirationTtl:HISTORY_TTL}
+    {expirationTtl:HISTORY_TTL,metadata:correlationHistoryMetadata(snapshot)}
   );
 
   return snapshot;
