@@ -1,4 +1,5 @@
 import base from './incident-correlation.js';
+import { readRecentCorrelationSnapshots, readOpsEventSummaries } from './history-kv.js';
 
 const OPS_KV='CURATOR_OPS_RECORDS';
 const ERROR_KV='CURATOR_ERROR_RECORDS';
@@ -7,9 +8,7 @@ const OPERATIONAL_KEY='operational-state:latest';
 const DRIFT_KEY='deployment-drift:latest';
 const SNAPSHOT_KEY='operational-history:latest';
 const DAILY_PREFIX='operational-daily:';
-const CORRELATION_HISTORY_PREFIX='incident-correlation:';
 const DEPLOYMENT_LATEST_PREFIX='deployment:latest:';
-const EVENT_PREFIX='event:';
 const DISPLAY_TIME_ZONE='America/Chicago';
 const HISTORY_TTL=60*60*24*400;
 const DEPLOYMENT_WINDOW_MS=60*60*1000;
@@ -57,13 +56,13 @@ async function collect(env,source){
     env[OPS_KV].get(OPERATIONAL_KEY,'json'),
     env[OPS_KV].get(DRIFT_KEY,'json'),
     readLatestDeployments(env),
-    readOpsEvents(env)
+    readOpsEventSummaries(env[OPS_KV],env[ERROR_KV],now)
   ]);
 
   await updateDailyBucket(env,now,correlation,operational);
   const [days,recentCorrelationSnapshots]=await Promise.all([
     readDailyBuckets(env,31,now),
-    readRecentCorrelationSnapshots(env,now,24*60)
+    readRecentCorrelationSnapshots(env[OPS_KV],now,24*60)
   ]);
   const deploymentCandidates=buildDeploymentCandidates(deployments,drift);
   const activeGroups=(correlation?.activeGroups||[]).map(group=>({
@@ -146,20 +145,6 @@ async function readDailyBuckets(env,count,now){
   }
   return out;
 }
-async function readRecentCorrelationSnapshots(env,now,minutes){
-  const cutoff=now.getTime()-minutes*60*1000;
-  const listed=await env[OPS_KV].list({prefix:CORRELATION_HISTORY_PREFIX,limit:1000});
-  const out=[];
-  for(const item of listed.keys){
-    const value=await env[OPS_KV].get(item.name,'json');
-    const ts=Date.parse(value?.generatedAt||'');
-    if(!value||!Number.isFinite(ts)||ts<cutoff)continue;
-    out.push(value);
-  }
-  return out.sort((a,b)=>String(a.generatedAt||'').localeCompare(String(b.generatedAt||'')));
-}
-
-
 async function readLatestDeployments(env){
   const listed=await env[OPS_KV].list({prefix:DEPLOYMENT_LATEST_PREFIX,limit:1000});
   const out=[];
@@ -256,18 +241,6 @@ function groupServiceIds(group){
   }
   if(anchor.startsWith('monitor:'))ids.add('ops');
   return ids;
-}
-
-async function readOpsEvents(env){
-  const listed=await env[ERROR_KV].list({prefix:EVENT_PREFIX,limit:1000});
-  const out=[];
-  for(const item of listed.keys){
-    const value=await env[ERROR_KV].get(item.name,'json');
-    if(!value||value.source!=='Curator Ops')continue;
-    if(!['ops-incident','ops-recovery'].includes(value.kind))continue;
-    out.push(value);
-  }
-  return out.sort((a,b)=>String(b.at||'').localeCompare(String(a.at||'')));
 }
 
 function summarizeSnapshotWindow(snapshots,events,hours,now){
